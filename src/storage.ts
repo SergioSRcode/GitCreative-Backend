@@ -56,3 +56,61 @@ export async function uploadSnapshotToKey(key: string, data: Buffer): Promise<st
 
   return key;
 }
+
+/* 
+DELETE all objects from 1 project (commits, quicksaves and the projects itself)
+
+INPUT: string (project id)
+OUTPUT: boolean (true/false)
+
+R&R
+- Removes every obj under the projects prefix
+  - Key layout: gitcreative-snapshots/snapshots/projectID/...
+  - bucket: gitcreative-snapshots/
+  - prefix: snapshots/projectID/
+- if the prefix doesn't exist or doesn't contain a commit, nothing happens
+- On failure, return false, else true.
+
+MM: 
+Given a projectID, get a list of all objects it contains.
+
+
+*/
+
+
+export function deleteAllObjectsFromProject(projectId: string): Promise<void> {
+  const PREFIX = `snapshots/${projectId}/`;
+
+  return new Promise((resolve, reject) => {
+    const objectsList: string[] = [];
+    const stream = minioClient.listObjects(BUCKET, PREFIX, true); 
+
+    stream.on('data', (obj) => {
+      if (obj.name) objectsList.push(obj.name);
+    });
+    stream.on('end', async () => {
+      if (objectsList.length === 0) {
+        resolve();
+      } else {
+        try {
+          const responseList = await minioClient.removeObjects(BUCKET, objectsList);
+          const errorList = responseList.filter(val => val?.Error);
+
+          if (errorList.length > 0) {
+            const firstErr = errorList[0]!.Error;
+            reject(new Error(`${errorList.length} errors upon deletion. \nFirst error: Key = ${firstErr?.Key}, Message = "${firstErr?.Message}"`));
+          } else {
+            resolve();
+          }
+        } catch (err) {
+          reject(err);
+        }
+      }
+    });
+    stream.on('error', reject);
+  });
+}
+
+// deleteAllObjectsFromProject('505446b9-3cc4-4117-a196-2dcf102d5ea0').then(result => console.log('resolved')).catch(err => console.log('rejected'));
+// deleteAllObjectsFromProject('0ff4df86-1475-4543-87d3-39a6d53a02c0').then(result => console.log('resolved')).catch(err => console.log('rejected'));
+// deleteAllObjectsFromProject('c5765928-7abb-427b-9397-036c9d3075cd');
