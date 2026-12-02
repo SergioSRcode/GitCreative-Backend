@@ -38,3 +38,12 @@ export const projectCreateLimiter = rateLimit({
   legacyHeaders: false,
   skip: () => isTestEnv,
 });
+
+export const deleteAccountLimiter = rateLimit({
+  windowMs: 30 * 60 * 1000,  // 30 minute window
+  max: 5,                     // 5 deletion attempts per IP per hour
+  message: { error: 'Too many deletion attempts. Please try again later.' },
+  standardHeaders: true,      // adds RateLimit-* headers so clients can see their remaining quota
+  legacyHeaders: false,       // disables the older X-RateLimit-* headers, standardHeaders is the modern replacement
+  skip: () => isTestEnv,  // bypass entirely when running tests
+});
