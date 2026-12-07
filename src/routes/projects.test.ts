@@ -1,16 +1,17 @@
 import request from 'supertest'
 import { createApp } from '../app'
 import { pool } from '../db'
+import { createAuthedUser } from '../test-helpers';
 
 const app = createApp()
 
-// Helper — register + login a user, return the auth token for use in requests
-async function createAuthedUser(email: string) {
-  const res = await request(app).post('/api/auth/register').send({
-    email, password: 'password123', displayName: 'Test User',
-  })
-  return res.body.token as string
-}
+// Helper extracted to ../test-helpers
+// async function createAuthedUser(email: string) {
+//   const res = await request(app).post('/api/auth/register').send({
+//     email, password: 'password123', displayName: 'Test User',
+//   })
+//   return res.body.token as string
+// }
 
 beforeEach(async () => {
   // Order matters — children before parents, respecting foreign keys
@@ -26,7 +27,7 @@ afterAll(async () => {
 
 describe('POST /api/projects', () => {
   it('creates a project with an automatic main branch', async () => {
-    const token = await createAuthedUser('owner@example.com')
+    const token = await createAuthedUser('owner@example.com', app)
 
     const res = await request(app)
       .post('/api/projects')
@@ -54,8 +55,8 @@ describe('POST /api/projects', () => {
 
 describe('project ownership', () => {
   it('prevents one user from seeing another user\'s projects', async () => {
-    const tokenA = await createAuthedUser('userA@example.com')
-    const tokenB = await createAuthedUser('userB@example.com')
+    const tokenA = await createAuthedUser('userA@example.com', app)
+    const tokenB = await createAuthedUser('userB@example.com', app)
 
     await request(app)
       .post('/api/projects')
@@ -70,8 +71,8 @@ describe('project ownership', () => {
   })
 
   it('prevents one user from deleting another user\'s project', async () => {
-    const tokenA = await createAuthedUser('ownerA@example.com')
-    const tokenB = await createAuthedUser('attackerB@example.com')
+    const tokenA = await createAuthedUser('ownerA@example.com', app)
+    const tokenB = await createAuthedUser('attackerB@example.com', app)
 
     const createRes = await request(app)
       .post('/api/projects')
@@ -88,7 +89,7 @@ describe('project ownership', () => {
 
 describe('branch protection rules', () => {
   it('refuses to delete the main branch', async () => {
-    const token = await createAuthedUser('mainprotect@example.com')
+    const token = await createAuthedUser('mainprotect@example.com', app)
 
     const { body: project } = await request(app)
       .post('/api/projects')
@@ -103,7 +104,7 @@ describe('branch protection rules', () => {
   })
 
   it('allows deleting a non-main branch created from a commit', async () => {
-    const token = await createAuthedUser('branchdelete@example.com')
+    const token = await createAuthedUser('branchdelete@example.com', app)
 
     const { body: project } = await request(app)
       .post('/api/projects')

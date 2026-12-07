@@ -1,6 +1,7 @@
 import request from 'supertest'
 import { createApp } from '../app'
 import { pool } from '../db'
+import { createAuthedUser } from '../test-helpers'
 
 const app = createApp()
 
@@ -85,3 +86,123 @@ describe('POST /api/auth/login', () => {
     expect(wrongEmail.body.error).toBe(wrongPassword.body.error)
   })
 })
+
+describe('POST /api/auth/delete-account', () => {
+  it('rejects an incorrect password with 403', async () => {
+    const testEmail = 'test@example.com';
+    const token = await createAuthedUser(testEmail, app);
+
+    const res = await request(app)
+      .post('/api/auth/delete-account')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: 'wrongpassword' });
+
+    const user = await pool.query(
+      'SELECT email FROM users WHERE email = $1', [testEmail]
+    );
+
+    expect(res.status).toBe(403);
+    expect(user.rows.length).toBe(1);
+  });
+
+  it('rejects at an empty token with 401', async () => {
+    const testEmail = 'noToken@example.com';
+    await createAuthedUser(testEmail, app);
+
+    const res = await request(app)
+      .post('/api/auth/delete-account')
+      .set('Authorization', `Bearer `)
+      .send({ password: 'password123' });
+
+    const user = await pool.query(
+      'SELECT email FROM users WHERE email = $1', [testEmail]
+    );
+
+    expect(res.status).toBe(401);
+    expect(user.rows.length).toBe(1);
+  });
+
+  it('rejects at a missing Authorization header with 401', async () => {
+    const testEmail = 'noToken@example.com';
+    await createAuthedUser(testEmail, app);
+
+    const res = await request(app)
+      .post('/api/auth/delete-account')
+      .send({ password: 'password123' });
+
+    const user = await pool.query(
+      'SELECT email FROM users WHERE email = $1', [testEmail]
+    );
+
+    expect(res.status).toBe(401);
+    expect(user.rows.length).toBe(1);
+  });
+
+  it('rejects at a empty password with 400', async () => {
+    const testEmail = 'noPassword@example.com';
+    const token = await createAuthedUser(testEmail, app);
+
+    const res = await request(app)
+      .post('/api/auth/delete-account')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: '' });
+
+    const user = await pool.query(
+      'SELECT email FROM users WHERE email = $1', [testEmail]
+    );
+
+    expect(res.status).toBe(400);
+    expect(user.rows.length).toBe(1);
+  });
+
+  it('rejects at a non string password with 400', async () => {
+    const testEmail = 'noStringPassword@example.com';
+    const token = await createAuthedUser(testEmail, app);
+
+    const res = await request(app)
+      .post('/api/auth/delete-account')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: 123456789 });
+
+    const user = await pool.query(
+      'SELECT email FROM users WHERE email = $1', [testEmail]
+    );
+
+    expect(res.status).toBe(400);
+    expect(user.rows.length).toBe(1);
+  });
+
+  it('deletes user by using the correct password with 200', async () => {
+    const testEmail = 'deletionTest@example.com';
+    const token = await createAuthedUser(testEmail, app);
+
+    const res = await request(app)
+      .post('/api/auth/delete-account')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: 'password123' });
+
+    const user = await pool.query(
+      'SELECT email FROM users WHERE email = $1', [testEmail]
+    );
+
+    expect(res.status).toBe(200);
+    expect(user.rows.length).toBe(0);
+  });
+
+  it('rejects a delete request from a deleted user with 401', async () => {
+    const testEmail = 'badToken@example.com';
+    const token = await createAuthedUser(testEmail, app);
+
+    await request(app)
+      .post('/api/auth/delete-account')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: 'password123' });
+
+    const res = await request(app)
+      .post('/api/auth/delete-account')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: 'password123' });
+
+    expect(res.status).toBe(401);
+  });
+});
