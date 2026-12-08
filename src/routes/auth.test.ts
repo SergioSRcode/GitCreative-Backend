@@ -5,7 +5,7 @@ import {
   createAuthedUser, createTestProject, createTestCommit, 
   writeTestQuickSave, listObjectsUnderPrefix 
 } from '../test-helpers';
-import type { TestProject, TestCommit } from '../test-helpers';
+import type { TestProject } from '../test-helpers';
 
 const app = createApp()
 
@@ -338,7 +338,7 @@ describe('POST /api/auth/delete-account', () => {
 
     const deletedObjectList = await listObjectsUnderPrefix(`snapshots/${projectA.projectId}/`);
     expect(deletedObjectList.length).toBe(0);
-    
+
     const keptObjectList = await listObjectsUnderPrefix(`snapshots/${projectB.projectId}/`);
     expect(keptObjectList.length).toBe(2);
   });

@@ -5,25 +5,13 @@ import { createAuthedUser } from '../test-helpers';
 
 const app = createApp()
 
-// Helper extracted to ../test-helpers
-// async function createAuthedUser(email: string) {
-//   const res = await request(app).post('/api/auth/register').send({
-//     email, password: 'password123', displayName: 'Test User',
-//   })
-//   return res.body.token as string
-// }
-
 beforeEach(async () => {
-  // Order matters — children before parents, respecting foreign keys
-  await pool.query('DELETE FROM commits')
-  await pool.query('DELETE FROM branches')
-  await pool.query('DELETE FROM projects')
-  await pool.query('DELETE FROM users')
-})
+  await pool.query('DELETE FROM users');
+});
 
 afterAll(async () => {
-  await pool.end()
-})
+  await pool.end();
+});
 
 describe('POST /api/projects', () => {
   it('creates a project with an automatic main branch', async () => {

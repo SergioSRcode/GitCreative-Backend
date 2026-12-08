@@ -74,3 +74,42 @@ export function listObjectsUnderPrefix(prefix: string): Promise<string[]> {
     })
   });
 }
+
+export function objectCleanUp(): Promise<void> {
+  const PREFIX = `snapshots/`;
+
+  return new Promise((resolve, reject) => {
+    // IMPORTANT: Only ever use with the test bucket, never in prod!!
+    if(!BUCKET.includes('test')) {
+      reject(new Error("Wrong bucket"));
+      return;
+    }
+
+    const objectsList: string[] = [];
+    const stream = minioClient.listObjects(BUCKET, PREFIX, true); 
+
+    stream.on('data', (obj) => {
+      if (obj.name) objectsList.push(obj.name);
+    });
+    stream.on('end', async () => {
+      if (objectsList.length === 0) {
+        resolve();
+      } else {
+        try {
+          const responseList = await minioClient.removeObjects(BUCKET, objectsList);
+          const errorList = responseList.filter(val => val?.Error);
+
+          if (errorList.length > 0) {
+            const firstErr = errorList[0]!.Error;
+            reject(new Error(`${errorList.length} errors upon deletion. \nFirst error: Key = ${firstErr?.Key}, Message = "${firstErr?.Message}"`));
+          } else {
+            resolve();
+          }
+        } catch (err) {
+          reject(err);
+        }
+      }
+    });
+    stream.on('error', reject);
+  });
+}
