@@ -1,7 +1,11 @@
 import request from 'supertest'
 import { createApp } from '../app'
 import { pool } from '../db'
-import { createAuthedUser } from '../test-helpers'
+import { 
+  createAuthedUser, createTestProject, createTestCommit, 
+  writeTestQuickSave, listObjectsUnderPrefix 
+} from '../test-helpers';
+import type { TestProject, TestCommit } from '../test-helpers';
 
 const app = createApp()
 
@@ -205,4 +209,76 @@ describe('POST /api/auth/delete-account', () => {
 
     expect(res.status).toBe(401);
   });
+
+  it('confirms objects and database entries are deleted', async () => {
+    const testEmail = 'allDeleted@example.com';
+    const token = await createAuthedUser(testEmail, app);
+    const project: TestProject = await createTestProject(token, app);
+    
+    await createTestCommit(project, token, app);
+    await writeTestQuickSave(project, token, app);
+
+    // DB check whether user exists
+    const user = await pool.query(
+      'SELECT id FROM users WHERE email = $1', [testEmail]
+    );
+    expect(user.rows.length).toBeGreaterThan(0);
+    const userId = user.rows[0].id;
+
+    // DB check whether user has projects
+    const projects = await pool.query(
+      'SELECT id FROM projects WHERE user_id = $1', [userId]
+    );
+    expect(projects.rows.length).toBeGreaterThan(0);
+    const projectId = projects.rows[0].id;
+    expect(projectId).toBe(project.projectId);
+
+    // DB check whether project has commits
+    const commits = await pool.query(
+      'SELECT id FROM commits WHERE project_id = $1', [projectId]
+    );
+    expect(commits.rows.length).toBeGreaterThan(0);
+
+    // DB check whether project has branches
+    const branches = await pool.query(
+      'SELECT id FROM branches WHERE project_id = $1', [projectId]
+    );
+    expect(branches.rows.length).toBeGreaterThan(0);
+
+    // checks the object store whether the project has objects (commits/quicksaves)
+    const objectList = await listObjectsUnderPrefix(`snapshots/${projectId}/`);
+    expect(objectList.length).toBe(2);
+    
+    
+    const res = await request(app)
+      .post('/api/auth/delete-account')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: 'password123' });
+
+    expect(res.status).toBe(200);
+    
+    const deletedUser = await pool.query(
+      'SELECT id FROM users WHERE id = $1', [userId]
+    );
+    expect(deletedUser.rows.length).toBe(0);
+
+    const deletedProjects = await pool.query(
+      'SELECT id FROM projects WHERE user_id = $1', [userId]
+    );
+    expect(deletedProjects.rows.length).toBe(0);
+
+    const deletedCommits = await pool.query(
+      'SELECT id FROM commits WHERE project_id = $1', [projectId]
+    );
+    expect(deletedCommits.rows.length).toBe(0);
+
+    const deletedBranches = await pool.query(
+      'SELECT id FROM branches WHERE project_id = $1', [projectId]
+    );
+    expect(deletedBranches.rows.length).toBe(0);
+
+    const deletedObjectList = await listObjectsUnderPrefix(`snapshots/${projectId}/`);
+    expect(deletedObjectList.length).toBe(0);
+  });
 });
+
