@@ -249,7 +249,6 @@ describe('POST /api/auth/delete-account', () => {
     const objectList = await listObjectsUnderPrefix(`snapshots/${projectId}/`);
     expect(objectList.length).toBe(2);
     
-    
     const res = await request(app)
       .post('/api/auth/delete-account')
       .set('Authorization', `Bearer ${token}`)
@@ -279,6 +278,69 @@ describe('POST /api/auth/delete-account', () => {
 
     const deletedObjectList = await listObjectsUnderPrefix(`snapshots/${projectId}/`);
     expect(deletedObjectList.length).toBe(0);
+  });
+
+  it('confirms deleting a user does not affect other users', async () => {
+    const emailA = 'deleteUser@example.com';
+    const emailB = 'keepUser@example.com';
+    const tokenA = await createAuthedUser(emailA, app);
+    const tokenB = await createAuthedUser(emailB, app);
+    const projectA: TestProject = await createTestProject(tokenA, app);
+    const projectB: TestProject = await createTestProject(tokenB, app);
+    
+    await createTestCommit(projectA, tokenA, app);
+    await createTestCommit(projectB, tokenB, app);
+    await writeTestQuickSave(projectA, tokenA, app);
+    await writeTestQuickSave(projectB, tokenB, app);
+
+    const userA = await pool.query(
+      'SELECT id FROM users WHERE email = $1', [emailA]
+    );
+    expect(userA.rows.length).toBe(1);
+
+    const userB = await pool.query(
+      'SELECT id FROM users WHERE email = $1', [emailB]
+    );
+    expect(userB.rows.length).toBe(1);
+    const userBId = userB.rows[0].id;
+    
+    const res = await request(app)
+      .post('/api/auth/delete-account')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ password: 'password123' });
+
+    expect(res.status).toBe(200);
+
+    const deletedUser = await pool.query(
+      'SELECT id FROM users WHERE email = $1', [emailA]
+    );
+    expect(deletedUser.rows.length).toBe(0);
+
+    const keptUser = await pool.query(
+      'SELECT id FROM users WHERE email = $1', [emailB]
+    );
+    expect(keptUser.rows.length).toBe(1);
+
+    const keptProjects = await pool.query(
+      'SELECT id FROM projects WHERE user_id = $1', [userBId]
+    );
+    expect(keptProjects.rows.length).toBe(1);
+
+    const keptCommits = await pool.query(
+      'SELECT id FROM commits WHERE project_id = $1', [projectB.projectId]
+    );
+    expect(keptCommits.rows.length).toBe(1);
+
+    const keptBranches = await pool.query(
+      'SELECT id FROM branches WHERE project_id = $1', [projectB.projectId]
+    );
+    expect(keptBranches.rows.length).toBe(1);
+
+    const deletedObjectList = await listObjectsUnderPrefix(`snapshots/${projectA.projectId}/`);
+    expect(deletedObjectList.length).toBe(0);
+    
+    const keptObjectList = await listObjectsUnderPrefix(`snapshots/${projectB.projectId}/`);
+    expect(keptObjectList.length).toBe(2);
   });
 });
 
