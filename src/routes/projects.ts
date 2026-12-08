@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { pool } from '../db';
-import { uploadSnapshot, downloadSnapshot, uploadSnapshotToKey } from '../storage';
+import { uploadSnapshot, downloadSnapshot, uploadSnapshotToKey, deleteAllObjectsFromProject } from '../storage';
 import { v4 as uuidv4 } from 'uuid';
 import { commitLimiter, projectCreateLimiter } from '../middleware/rateLimit';
 
@@ -446,6 +446,10 @@ router.get('/:id/branches/:branchId/commits', async (req: AuthRequest, res: Resp
 // --------------------------------------------------------------------------------------------------
 router.delete('/:id', async (req: AuthRequest, res: Response) => {
   const { id: projectId } = req.params;
+  if (typeof projectId !== 'string') {
+    res.status(400).json({error: 'Project id must be of type string'});
+    return;
+  }
 
   try {
     const result = await pool.query(
@@ -457,6 +461,8 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
       res.status(404).json({ error: 'project not found' });
       return;
     }
+
+    await deleteAllObjectsFromProject(projectId);
 
     res.json({ deleted: true });
   } catch (err) {
