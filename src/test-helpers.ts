@@ -1,8 +1,10 @@
 import request from 'supertest';
 import type { Express } from 'express';
+import { minioClient, BUCKET } from './storage';
 
 export type TestProject = { projectId: string, branchId: string };
 export type TestCommit = { commitId: string, snapshotKey: string };
+
 
 // quick helper for checking for failed responses
 function throwOnInvalidRes(res: request.Response, expectedCode: number) {
@@ -52,4 +54,23 @@ export async function writeTestQuickSave(project: TestProject, token: string, ap
     .send(Buffer.from('fake-snapshot-data'));
 
   throwOnInvalidRes(res, 200);
+}
+
+export function listObjectsUnderPrefix(prefix: string): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const objectsList: string[] = [];
+    const stream = minioClient.listObjects(BUCKET, prefix, true); 
+
+    stream.on('data', (obj) => {
+      if (obj.name) objectsList.push(obj.name);
+    });
+
+    stream.on('end', () => {
+      resolve(objectsList);
+    });
+ 
+    stream.on('error', (err) => {
+      reject(err);
+    })
+  });
 }
