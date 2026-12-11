@@ -1,7 +1,11 @@
 import request from 'supertest'
 import { createApp } from '../app'
 import { pool } from '../db'
-import { createAuthedUser } from '../test-helpers';
+import { 
+  createAuthedUser, createTestProject, createTestCommit, 
+  writeTestQuickSave, listObjectsUnderPrefix 
+} from '../test-helpers';
+import type { TestProject } from '../test-helpers';
 
 const app = createApp()
 
@@ -117,5 +121,91 @@ describe('branch protection rules', () => {
       .set('Authorization', `Bearer ${token}`)
 
     expect(deleteRes.status).toBe(200)
-  })
-})
+  });
+});
+
+describe('DELETE /api/projects/:id', () => {
+  it("proves deleting a project doesn't affect any other projects of the same user", async () => {
+    const testEmail = 'singleProjectDeleted@example.com';
+    const token = await createAuthedUser(testEmail, app);
+    const project1: TestProject = await createTestProject(token, app);
+    const project2: TestProject = await createTestProject(token, app);
+
+    const user = await pool.query(
+      'SELECT id FROM users WHERE email = $1', [testEmail]
+    );
+    const userId = user.rows[0].id;
+
+    await createTestCommit(project1, token, app);
+    await writeTestQuickSave(project1, token, app);
+    await createTestCommit(project2, token, app);
+    await writeTestQuickSave(project2, token, app);
+
+    const objectList1 = await listObjectsUnderPrefix(`snapshots/${project1.projectId}/`);
+    expect(objectList1.length).toBe(2);
+    const objectList2 = await listObjectsUnderPrefix(`snapshots/${project2.projectId}/`);
+    expect(objectList2.length).toBe(2);
+
+    const projects = await pool.query(
+      'SELECT id FROM projects WHERE user_id = $1', [userId]
+    );
+    expect(projects.rows.length).toBe(2);
+
+    const project1Commits = await pool.query(
+      'SELECT id FROM commits WHERE project_id = $1', [project1.projectId]
+    );
+    expect(project1Commits.rows.length).toBe(1);
+
+    const project1Branches = await pool.query(
+      'SELECT id FROM branches WHERE project_id = $1', [project1.projectId]
+    );
+    expect(project1Branches.rows.length).toBe(1);
+
+    const res = await request(app)
+          .delete(`/api/projects/${project1.projectId}`)
+          .set('Authorization', `Bearer ${token}`)
+
+    expect(res.status).toBe(200);
+
+    // project 1 is completely deleted from the db
+    const deletedProject = await pool.query(
+      'SELECT id FROM projects WHERE id = $1', [project1.projectId]
+    );
+    expect(deletedProject.rows.length).toBe(0);
+
+    // all commits on project 1 are deleted too
+    const deletedCommits = await pool.query(
+      'SELECT id FROM commits WHERE project_id = $1', [project1.projectId]
+    );
+    expect(deletedCommits.rows.length).toBe(0);
+
+    // all branches on project 1 are deleted too
+    const deletedBranches = await pool.query(
+      'SELECT id FROM branches WHERE project_id = $1', [project1.projectId]
+    );
+    expect(deletedBranches.rows.length).toBe(0);
+
+    // all objects on project 1 are deleted from the object store
+    const deletedObjectList1 = await listObjectsUnderPrefix(`snapshots/${project1.projectId}/`);
+    expect(deletedObjectList1.length).toBe(0);
+
+    // project 2 is untouched
+    const keptProject = await pool.query(
+      'SELECT id FROM projects WHERE id = $1', [project2.projectId]
+    );
+    expect(keptProject.rows.length).toBe(1);
+
+    const keptCommits = await pool.query(
+      'SELECT id FROM commits WHERE project_id = $1', [project2.projectId]
+    );
+    expect(keptCommits.rows.length).toBe(1);
+
+    const keptBranches = await pool.query(
+      'SELECT id FROM branches WHERE project_id = $1', [project2.projectId]
+    );
+    expect(keptBranches.rows.length).toBe(1);
+
+    const keptObjectList2 = await listObjectsUnderPrefix(`snapshots/${project2.projectId}/`);
+    expect(keptObjectList2.length).toBe(2);
+  });
+});
