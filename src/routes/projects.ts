@@ -462,6 +462,8 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
       return;
     }
 
+    // object deletion MUST be AFTER the if check.
+    // Otherwise any user can delete any project if they have the id
     await deleteAllObjectsFromProject(projectId);
 
     res.json({ deleted: true });

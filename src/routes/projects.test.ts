@@ -208,4 +208,64 @@ describe('DELETE /api/projects/:id', () => {
     const keptObjectList2 = await listObjectsUnderPrefix(`snapshots/${project2.projectId}/`);
     expect(keptObjectList2.length).toBe(2);
   });
+
+  it("proves that userA cannot delete userB's project", async () => {
+    const emailA = 'userA@example.com';
+    const emailB = 'userB@example.com';
+    const tokenA = await createAuthedUser(emailA, app);
+    const tokenB = await createAuthedUser(emailB, app);
+    const projectB: TestProject = await createTestProject(tokenB, app);
+
+    const userB = await pool.query(
+      'SELECT id FROM users WHERE email = $1', [emailB]
+    );
+    const userBId = userB.rows[0].id;
+    
+    await createTestCommit(projectB, tokenB, app);
+    await writeTestQuickSave(projectB, tokenB, app);
+
+    const objectList = await listObjectsUnderPrefix(`snapshots/${projectB.projectId}/`);
+    expect(objectList.length).toBe(2);
+
+    const projects = await pool.query(
+      'SELECT id FROM projects WHERE user_id = $1', [userBId]
+    );
+    expect(projects.rows.length).toBe(1);
+
+    const projectBCommits = await pool.query(
+      'SELECT id FROM commits WHERE project_id = $1', [projectB.projectId]
+    );
+    expect(projectBCommits.rows.length).toBe(1);
+
+    const projectBBranches = await pool.query(
+      'SELECT id FROM branches WHERE project_id = $1', [projectB.projectId]
+    );
+    expect(projectBBranches.rows.length).toBe(1);
+
+    // userA tries to delete projectB (from userB)
+    const res = await request(app)
+      .delete(`/api/projects/${projectB.projectId}`)
+      .set('Authorization', `Bearer ${tokenA}`);
+    
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('project not found');
+
+    const existingObjectList = await listObjectsUnderPrefix(`snapshots/${projectB.projectId}/`);
+    expect(existingObjectList.length).toBe(2);
+
+    const existingProjects = await pool.query(
+      'SELECT id FROM projects WHERE user_id = $1', [userBId]
+    );
+    expect(existingProjects.rows.length).toBe(1);
+
+    const existingProjectBCommits = await pool.query(
+      'SELECT id FROM commits WHERE project_id = $1', [projectB.projectId]
+    );
+    expect(existingProjectBCommits.rows.length).toBe(1);
+
+    const existingProjectBBranches = await pool.query(
+      'SELECT id FROM branches WHERE project_id = $1', [projectB.projectId]
+    );
+    expect(existingProjectBBranches.rows.length).toBe(1);
+  });
 });

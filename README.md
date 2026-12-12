@@ -70,11 +70,14 @@ DB_PASSWORD=postgres
 JWT_SECRET=<generate a strong random value — see below>
 MINIO_ENDPOINT=localhost
 MINIO_PORT=9000
+MINIO_USE_SSL=false
 MINIO_ACCESS_KEY=minioadmin
 MINIO_SECRET_KEY=minioadmin
 MINIO_BUCKET=gitcreative-snapshots
 FRONTEND_URL=http://localhost:5173
 ```
+Note that MINIO_USE_SSL must be set to false for local MinIO (should be true in production).
+`.env.test` requires the MINIO_USE_SSL variable as well for the testing suite to work properly.
 
 Generate a real `JWT_SECRET` (never reuse this example value):
 
@@ -98,14 +101,16 @@ API available at `http://localhost:3000/api`.
 
 ### Run tests
 
-Tests run against a **separate** test database and bucket — see `.env.test` for the expected variables (same shape as `.env`, pointed at a `gitcreative_test` database and `gitcreative-test-snapshots` bucket). Create and schema-load that test database once before running tests.
+Tests run against a **separate** test database and bucket — see `.env.test` for the expected variables (same shape as `.env`, pointed at a `gitcreative_test` database and `gitcreative-test-snapshots` bucket). Create and schema-load the test database once before running tests. 
+
+IMPORTANT: The test bucket and the test database must contain `test` in their name, e.g. `gitcreative-test-snapshots` for the bucket or `gitcreative_test` for the database! Otherwise the test setup aborts with an error before any tests are run.
 
 ```bash
 npm run test          # watch mode
 npm run test -- --run # single run
 ```
 
-Note: integration tests run sequentially (`fileParallelism: false` in `vitest.config.ts`) since they share one real database — parallel test files would race against each other's cleanup queries.
+Note: integration tests run sequentially (`fileParallelism: false` in `vitest.config.ts`) since they share one real database — parallel test files would race against each other's cleanup queries. The test bucket is emptied at the start of each test run.
 
 ---
 
@@ -117,11 +122,12 @@ All routes are prefixed `/api`. Authenticated routes require `Authorization: Bea
 |---|---|
 | `POST /auth/register` | Create an account |
 | `POST /auth/login` | Log in, receive a JWT |
+| `POST /auth/delete-account` | Deletes logged-in user's account (including projects and snapshots) given the password |
 | `GET /projects` | List the authenticated user's projects |
 | `POST /projects` | Create a project |
 | `GET /projects/:id` | Get a single project |
 | `PATCH /projects/:id` | Rename a project |
-| `DELETE /projects/:id` | Delete a project (cascades to branches/commits) |
+| `DELETE /projects/:id` | Delete a project (cascades to branches/commits), including snapshots belonging to the project |
 | `GET /projects/:id/branches` | List branches |
 | `POST /projects/:id/branches` | Create a branch from a given commit |
 | `DELETE /projects/:id/branches/:branchId` | Delete a branch (not `main`, not currently active) |
@@ -133,6 +139,7 @@ All routes are prefixed `/api`. Authenticated routes require `Authorization: Bea
 | `GET /projects/:id/commits` | List all commits in the project |
 | `GET /projects/:id/commits/:commitId/snapshot` | Download a commit's raw snapshot |
 | `PATCH /projects/:id/lastBranch` | Update which branch was last active (for Gallery navigation) |
+
 
 ---
 
@@ -161,11 +168,15 @@ Recommended: **Railway** or **Render** for the API + managed Postgres, **Cloudfl
 ### Required production environment variables
 
 ```
-DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD   — production Postgres
-JWT_SECRET                                          — strong random value, never reused from dev
-MINIO_ENDPOINT, MINIO_PORT, MINIO_ACCESS_KEY,
-MINIO_SECRET_KEY, MINIO_BUCKET                      — your object storage provider's credentials
-FRONTEND_URL                                        — your deployed frontend's origin (for CORS)
+DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD   —> production Postgres
+
+JWT_SECRET                  —> strong random value, never reused from dev
+
+MINIO_ENDPOINT, MINIO_PORT,          —> your object storage provider's credentials
+MINIO_ACCESS_KEY, MINIO_SECRET_KEY, 
+MINIO_BUCKET, MINIO_USE_SSL     
+
+FRONTEND_URL              —> your deployed frontend's origin (for CORS)
 ```
 
 Run `src/db/schema.sql` once against the production database before first deploy. No migration tool is currently in place — schema changes are applied manually.
